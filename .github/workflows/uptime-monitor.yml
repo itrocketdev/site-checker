@@ -15,6 +15,12 @@ permissions:
   contents: read
   actions: write
 
+# Si una corrida se dispara mientras otra sigue en curso (cron + Make), la nueva espera
+# a que termine la anterior en vez de correr en paralelo y pisar el estado guardado.
+concurrency:
+  group: uptime-monitor
+  cancel-in-progress: false
+
 jobs:
   check-health:
     runs-on: ubuntu-latest
@@ -38,6 +44,7 @@ jobs:
           MAKE_ALERT_WEBHOOK: ${{ secrets.MAKE_ALERT_WEBHOOK }}
           SITES_CONFIG: ${{ secrets.SITES_CONFIG }} # JSON con la lista de clientes
           DRY_RUN: ${{ inputs.dry_run }}
+          CHECK_ASSETS_ALERT: "1" # Avisar a Make (status DEGRADED) de CSS/JS rotos confirmados
         run: python main.py
       - name: Guardar estado de monitoreo
         if: always() && inputs.dry_run != true
