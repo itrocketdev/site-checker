@@ -226,7 +226,7 @@ def _base_domain(host):
 
 def check_assets(page_url, html, extra_headers=None):
     """
-    Revisa los CSS/JS propios del sitio. Devuelve una lista de problemas (vacía si todo bien).
+    Revisa los CSS/JS propios del sitio. Devuelve (problemas, recursos_revisados).
     Solo cuenta 404/410/5xx como roto: un 403/429 suele ser el WAF frenando al runner.
     Los recursos de terceros (Google Fonts, analytics...) se ignoran para no generar ruido.
     """
@@ -234,7 +234,7 @@ def check_assets(page_url, html, extra_headers=None):
     try:
         parser.feed(html)
     except Exception:
-        return []
+        return [], 0
 
     page = urlparse(page_url)
     site_domain = _base_domain(page.hostname)
@@ -250,6 +250,7 @@ def check_assets(page_url, html, extra_headers=None):
             continue
         seen.add(asset_url)
         if len(seen) > MAX_ASSETS:
+            seen.discard(asset_url)
             break
 
         short = parsed.path.rsplit("/", 1)[-1] or parsed.path
@@ -262,7 +263,7 @@ def check_assets(page_url, html, extra_headers=None):
                     problems.append(f"{kind} {short}: HTTP {r.status_code}")
         except requests.exceptions.RequestException:
             pass  # timeouts/conexión: no concluyente, no se reporta
-    return problems
+    return problems, len(seen)
 
 def second_opinion(url):
     """
@@ -382,9 +383,9 @@ def run_monitor():
 
             # Revisión de estilos/scripts rotos (solo si la página cargó)
             if CHECK_ASSETS and html:
-                problems = check_assets(url, html, site.get("headers"))
+                problems, checked = check_assets(url, html, site.get("headers"))
                 if not problems:
-                    row["assets"] = "OK"
+                    row["assets"] = f"OK ({checked} revisados)"
                     entry["asset_fails"] = 0
                     entry.pop("assets_alerted", None)
                 else:
@@ -414,6 +415,10 @@ def run_monitor():
         consecutive_failures = entry["fails"]
 
         if consecutive_failures < CHECK_CONFIRM_FAILURES:
+            if DRY_RUN and CHECK_SECOND_OPINION and not message.startswith(HARD_FAILURE_PREFIXES):
+                opinion = second_opinion(url)
+                if opinion:
+                    print(f"  [DRY RUN · 2ª OPINIÓN] {client}: responde bien desde {opinion[0]}/{opinion[1]} nodos externos")
             print(f"  [AVISO] {client}: falla sin confirmar ({consecutive_failures}/{CHECK_CONFIRM_FAILURES} ejecuciones). "
                   f"Se confirmará en la próxima corrida antes de alertar.")
             continue
