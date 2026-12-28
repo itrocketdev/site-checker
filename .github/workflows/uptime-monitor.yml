@@ -5,6 +5,11 @@ on:
     - cron: '*/10 * * * *' # Cada 10 minutos
   workflow_dispatch: # Permite ejecutarlo manualmente desde GitHub
 
+# Necesario para el paso "keepalive" (reactivar este mismo workflow vía API)
+permissions:
+  contents: read
+  actions: write
+
 jobs:
   check-health:
     runs-on: ubuntu-latest
@@ -34,3 +39,12 @@ jobs:
         with:
           path: state.json
           key: site-health-state-${{ github.run_id }}
+      # GitHub desactiva los workflows programados de repos públicos tras 60 días sin
+      # actividad en el repo (estado "disabled_inactivity"). Reactivar el workflow vía
+      # API en cada corrida reinicia ese contador y evita que el monitor se apague solo.
+      - name: Keepalive (evitar desactivación por inactividad)
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/uptime-monitor.yml/enable"
