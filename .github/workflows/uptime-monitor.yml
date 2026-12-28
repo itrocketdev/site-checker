@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '*/10 * * * *' # Cada 10 minutos
   workflow_dispatch: # Permite ejecutarlo manualmente desde GitHub
+    inputs:
+      dry_run:
+        description: "Modo prueba: revisar todo sin enviar alertas a Slack ni guardar estado"
+        type: boolean
+        default: false
 
 # Necesario para el paso "keepalive" (reactivar este mismo workflow vía API)
 permissions:
@@ -32,9 +37,10 @@ jobs:
         env:
           MAKE_ALERT_WEBHOOK: ${{ secrets.MAKE_ALERT_WEBHOOK }}
           SITES_CONFIG: ${{ secrets.SITES_CONFIG }} # JSON con la lista de clientes
+          DRY_RUN: ${{ inputs.dry_run }}
         run: python main.py
       - name: Guardar estado de monitoreo
-        if: always()
+        if: always() && inputs.dry_run != true
         uses: actions/cache/save@v4
         with:
           path: state.json
